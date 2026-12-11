@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { getDeviceProfile } from "@/lib/device";
-import { pointer } from "@/lib/store";
+import { pointer, sceneStatus } from "@/lib/store";
 import WebGLFallback from "./WebGLFallback";
 
 // The WebGL bundle (three + R3F) is loaded lazily, after the page is interactive.
@@ -14,7 +14,10 @@ export default function ExperienceLayer() {
   const [profile, setProfile] = useState(null);
 
   useEffect(() => {
-    setProfile(getDeviceProfile());
+    const next = getDeviceProfile();
+    setProfile(next);
+    // No particle scene to wait for: let the preloader lift on its own schedule.
+    if (!next.webgl) sceneStatus.set({ prepared: true });
 
     const onMove = (e) => {
       pointer.nx = (e.clientX / window.innerWidth) * 2 - 1;

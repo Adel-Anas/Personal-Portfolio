@@ -4,6 +4,7 @@ import { useRef } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { gsap, useGSAP } from "@/lib/gsap";
 import { useSectionScene } from "@/lib/useSectionScene";
+import { whenNear } from "@/lib/whenNear";
 import { projects } from "@/data/projects";
 import { site } from "@/data/site";
 import SectionHeader from "@/components/ui/SectionHeader";
@@ -36,37 +37,46 @@ function Project({ project, index }) {
   const flip = index % 2 === 1;
 
   useGSAP(
-    () => {
+    (_, contextSafe) => {
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const frame = root.current.querySelector("[data-cover-frame]");
       const inner = root.current.querySelector("[data-cover-inner]");
-      gsap.set(frame, { visibility: "visible" });
-      if (reduced) return;
+      if (reduced) {
+        gsap.set(frame, { visibility: "visible" });
+        return;
+      }
+      // Set up when the project approaches the screen (the visual stays hidden until then).
+      return whenNear(
+        root.current,
+        contextSafe(() => {
+          gsap.set(frame, { visibility: "visible" });
 
-      // Curtain reveal of the visual, then a slow parallax while it crosses the screen.
-      gsap.fromTo(
-        frame,
-        { clipPath: "inset(100% 0% 0% 0%)" },
-        {
-          clipPath: "inset(0% 0% 0% 0%)",
-          duration: 1.8,
-          ease: "expo.inOut",
-          scrollTrigger: { trigger: frame, start: "top 85%", once: true },
-        }
+          // Curtain reveal of the visual, then a slow parallax while it crosses the screen.
+          gsap.fromTo(
+            frame,
+            { clipPath: "inset(100% 0% 0% 0%)" },
+            {
+              clipPath: "inset(0% 0% 0% 0%)",
+              duration: 1.8,
+              ease: "expo.inOut",
+              scrollTrigger: { trigger: frame, start: "top 85%", once: true },
+            }
+          );
+          gsap.fromTo(inner, { scale: 1.18 }, { scale: 1, duration: 2.2, ease: "expo.out", scrollTrigger: { trigger: frame, start: "top 85%", once: true } });
+          gsap.fromTo(
+            inner,
+            { yPercent: -5 },
+            { yPercent: 5, ease: "none", scrollTrigger: { trigger: frame, start: "top bottom", end: "bottom top", scrub: true } }
+          );
+          gsap.from(root.current.querySelector("[data-rule]"), {
+            scaleX: 0,
+            transformOrigin: flip ? "right center" : "left center",
+            duration: 1.8,
+            ease: "expo.inOut",
+            scrollTrigger: { trigger: root.current, start: "top 88%", once: true },
+          });
+        })
       );
-      gsap.fromTo(inner, { scale: 1.18 }, { scale: 1, duration: 2.2, ease: "expo.out", scrollTrigger: { trigger: frame, start: "top 85%", once: true } });
-      gsap.fromTo(
-        inner,
-        { yPercent: -5 },
-        { yPercent: 5, ease: "none", scrollTrigger: { trigger: frame, start: "top bottom", end: "bottom top", scrub: true } }
-      );
-      gsap.from(root.current.querySelector("[data-rule]"), {
-        scaleX: 0,
-        transformOrigin: flip ? "right center" : "left center",
-        duration: 1.8,
-        ease: "expo.inOut",
-        scrollTrigger: { trigger: root.current, start: "top 88%", once: true },
-      });
     },
     { scope: root }
   );

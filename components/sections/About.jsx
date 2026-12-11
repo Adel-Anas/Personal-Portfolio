@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import { gsap, SplitText, useGSAP } from "@/lib/gsap";
 import { useSectionScene } from "@/lib/useSectionScene";
+import { whenNear } from "@/lib/whenNear";
 import SectionHeader from "@/components/ui/SectionHeader";
 import RevealText from "@/components/ui/RevealText";
 import FadeIn from "@/components/ui/FadeIn";
@@ -41,29 +42,38 @@ export default function About() {
   useSectionScene(detail, "about:detail", "about");
 
   useGSAP(
-    () => {
+    (_, contextSafe) => {
       const el = statement.current;
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      gsap.set(el, { visibility: "visible" });
-      if (reduced) return;
-      // Words light up one after another as the statement is read.
-      SplitText.create(el, {
-        type: "words",
-        autoSplit: true,
-        onSplit: (self) =>
-          gsap.fromTo(
-            self.words,
-            // Animate colour, not opacity: the unread words stay opaque (dark grey),
-            // so the particles behind them are hidden instead of shining through.
-            { color: "#2a2a2a" },
-            {
-              color: "#f5f5f5",
-              ease: "none",
-              stagger: 0.1,
-              scrollTrigger: { trigger: el, start: "top 78%", end: "bottom 50%", scrub: 0.6 },
-            }
-          ),
-      });
+      if (reduced) {
+        gsap.set(el, { visibility: "visible" });
+        return;
+      }
+      // Split only when the statement approaches the screen (hidden until then).
+      return whenNear(
+        el,
+        contextSafe(() => {
+          gsap.set(el, { visibility: "visible" });
+          // Words light up one after another as the statement is read.
+          SplitText.create(el, {
+            type: "words",
+            autoSplit: true,
+            onSplit: (self) =>
+              gsap.fromTo(
+                self.words,
+                // Animate colour, not opacity: the unread words stay opaque (dark grey),
+                // so the particles behind them are hidden instead of shining through.
+                { color: "#2a2a2a" },
+                {
+                  color: "#f5f5f5",
+                  ease: "none",
+                  stagger: 0.1,
+                  scrollTrigger: { trigger: el, start: "top 78%", end: "bottom 50%", scrub: 0.6 },
+                }
+              ),
+          });
+        })
+      );
     },
     { scope: root }
   );

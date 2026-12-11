@@ -69,10 +69,18 @@ export default function OrbitalDiagram({ orbits, active, onActivate, reducedMoti
     let raf;
     let last = performance.now();
     let time = 0;
+    // Off screen the time is frozen, so every frame would rewrite the exact same
+    // positions: draw once, then skip until the diagram is visible again.
+    let drawn = false;
     const frame = (now) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (running.current && !reducedMotion) time += dt;
+      if (drawn && !running.current) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      drawn = true;
 
       layout.forEach((orbit, i) => {
         orbit.items.forEach((_, j) => {

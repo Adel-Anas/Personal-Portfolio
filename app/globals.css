@@ -140,6 +140,64 @@ html.lenis body {
   }
 }
 
+/* ------------------------------------------------------------------
+   Preloader opening. Pure CSS so it plays from the very first paint,
+   instead of waiting for the JavaScript to load and hydrate. GSAP only
+   takes over for the hand-off (content fade + curtain lift).
+   Curves match the GSAP eases they replace (expo.out, expo.inOut, power2.inOut).
+   ------------------------------------------------------------------ */
+@property --pre-count {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@counter-style pre-pad {
+  system: extends decimal;
+  pad: 3 "0";
+}
+
+.pre-logo {
+  animation: pre-logo 1.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.pre-line {
+  animation: pre-line 1.6s cubic-bezier(0.87, 0, 0.13, 1) both;
+}
+.pre-meta {
+  animation: pre-meta 1s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
+}
+.pre-meta + .pre-meta {
+  animation-delay: 0.28s;
+}
+.pre-count {
+  counter-reset: pre var(--pre-count);
+  animation: pre-count 1.5s cubic-bezier(0.455, 0.03, 0.515, 0.955) both;
+}
+.pre-count::after {
+  content: counter(pre, pre-pad);
+}
+
+@keyframes pre-logo {
+  from { opacity: 0; transform: scale(0.9); }
+}
+@keyframes pre-line {
+  from { transform: scaleX(0); }
+}
+@keyframes pre-meta {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@keyframes pre-count {
+  from { --pre-count: 0; }
+  to { --pre-count: 100; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The reduced-motion preloader never counted: keep it at 000. */
+  .pre-count {
+    animation: none;
+  }
+}
+
 @keyframes scroll-wheel {
   0% { transform: translateY(0); opacity: 0; }
   30% { opacity: 1; }

@@ -3,6 +3,7 @@
 import { useRef } from "react";
 import { gsap, ScrollTrigger, useGSAP } from "@/lib/gsap";
 import { useSectionScene } from "@/lib/useSectionScene";
+import { whenNear } from "@/lib/whenNear";
 import { experience } from "@/data/experience";
 import SectionHeader from "@/components/ui/SectionHeader";
 import RevealText from "@/components/ui/RevealText";
@@ -15,29 +16,36 @@ export default function Experience() {
   useSectionScene(root, "experience");
 
   useGSAP(
-    () => {
+    (_, contextSafe) => {
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      // The timeline draws itself as you read.
-      gsap.fromTo(
-        progress.current,
-        { scaleY: reduced ? 1 : 0 },
-        {
-          scaleY: 1,
-          ease: "none",
-          scrollTrigger: reduced
-            ? undefined
-            : { trigger: track.current, start: "top 60%", end: "bottom 60%", scrub: 0.5 },
-        }
+      const entries = gsap.utils.toArray("[data-entry]");
+      // Set up when the timeline approaches the screen.
+      return whenNear(
+        track.current,
+        contextSafe(() => {
+          // The timeline draws itself as you read.
+          gsap.fromTo(
+            progress.current,
+            { scaleY: reduced ? 1 : 0 },
+            {
+              scaleY: 1,
+              ease: "none",
+              scrollTrigger: reduced
+                ? undefined
+                : { trigger: track.current, start: "top 60%", end: "bottom 60%", scrub: 0.5 },
+            }
+          );
+          // Each chapter lights up when the line reaches it.
+          entries.forEach((entry) => {
+            ScrollTrigger.create({
+              trigger: entry,
+              start: "top 60%",
+              onEnter: () => entry.setAttribute("data-active", "true"),
+              onLeaveBack: () => entry.removeAttribute("data-active"),
+            });
+          });
+        })
       );
-      // Each chapter lights up when the line reaches it.
-      gsap.utils.toArray("[data-entry]").forEach((entry) => {
-        ScrollTrigger.create({
-          trigger: entry,
-          start: "top 60%",
-          onEnter: () => entry.setAttribute("data-active", "true"),
-          onLeaveBack: () => entry.removeAttribute("data-active"),
-        });
-      });
     },
     { scope: root }
   );

@@ -413,5 +413,12 @@ export const SHAPE_FACTORIES = {
   helix: createHelix,
 };
 
+/** Every form, generated and coherently ordered: { [key]: Float32Array(count * 3) }. */
+export function buildAllShapes(count) {
+  const out = {};
+  for (const [key, factory] of Object.entries(SHAPE_FACTORIES)) out[key] = coherentOrder(factory(count));
+  return out;
+}
+
 /** Shapes that the vertex shader animates as a wave surface. */
 export const WAVE_SHAPES = new Set(["wave", "strands"]);

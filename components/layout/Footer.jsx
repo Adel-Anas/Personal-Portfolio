@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { ArrowUp, ArrowUpRight } from "lucide-react";
 import { gsap, ScrollTrigger, SplitText, useGSAP } from "@/lib/gsap";
 import { scrollToSection } from "@/lib/scroll";
+import { whenNear } from "@/lib/whenNear";
 import { sections, site } from "@/data/site";
 
 const TICKER = ["Full Stack Developer", "MERN", "Next.js", "Creative engineering", "Scalable products", "Clean code"];
@@ -73,59 +74,85 @@ export default function Footer() {
   ].filter(Boolean);
 
   useGSAP(
-    () => {
+    (_, contextSafe) => {
       const el = mark.current;
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const q = gsap.utils.selector(root);
-      gsap.set(q("[data-reveal]"), { visibility: "visible" });
       el.style.setProperty("--mx", "50%");
       el.style.setProperty("--my", "45%");
-      if (reduced) return;
-
-      // The name rises letter by letter, on both layers at once.
-      const chars = q("[data-mark-layer]").flatMap(
-        // Mask the whole line, not each letter: per-letter masks are only as wide
-        // as the letter's advance and would crop wide glyphs (D, A, S).
-        (layer) => SplitText.create(layer, { type: "lines,chars", mask: "lines", linesClass: "mark-line" }).chars
-      );
-      gsap.from(chars, {
-        yPercent: 110,
-        duration: 1.8,
-        stagger: { each: 0.05, from: "start" },
-        ease: "expo.out",
-        scrollTrigger: { trigger: el, start: "top 95%", once: true },
-      });
-
-      gsap.from(q("[data-foot-item]"), {
-        autoAlpha: 0,
-        y: 24,
-        duration: 1.4,
-        stagger: 0.06,
-        ease: "expo.out",
-        scrollTrigger: { trigger: root.current, start: "top 85%", once: true },
-      });
-
-      // Spotlight: follows the cursor; on touch screens it sweeps on its own.
-      const light = { x: 50, y: 45 };
-      const apply = () => {
-        el.style.setProperty("--mx", `${light.x}%`);
-        el.style.setProperty("--my", `${light.y}%`);
-      };
-      const touch = window.matchMedia("(pointer: coarse)").matches;
-      if (touch) {
-        light.x = -10;
-        gsap.to(light, { x: 110, duration: 6, ease: "sine.inOut", repeat: -1, yoyo: true, onUpdate: apply });
+      if (reduced) {
+        gsap.set(q("[data-reveal]"), { visibility: "visible" });
         return;
       }
-      const xTo = gsap.quickTo(light, "x", { duration: 0.9, ease: "power3.out", onUpdate: apply });
-      const yTo = gsap.quickTo(light, "y", { duration: 0.9, ease: "power3.out", onUpdate: apply });
-      const move = (e) => {
-        const r = el.getBoundingClientRect();
-        xTo(((e.clientX - r.left) / r.width) * 100);
-        yTo(((e.clientY - r.top) / r.height) * 100);
+
+      let removeMove = () => {};
+      // Everything below is set up when the footer approaches the screen
+      // (its content stays hidden until then).
+      const cancel = whenNear(
+        root.current,
+        contextSafe(() => {
+          gsap.set(q("[data-reveal]"), { visibility: "visible" });
+
+          // The name rises letter by letter, on both layers at once.
+          const chars = q("[data-mark-layer]").flatMap(
+            // Mask the whole line, not each letter: per-letter masks are only as wide
+            // as the letter's advance and would crop wide glyphs (D, A, S).
+            (layer) => SplitText.create(layer, { type: "lines,chars", mask: "lines", linesClass: "mark-line" }).chars
+          );
+          gsap.from(chars, {
+            yPercent: 110,
+            duration: 1.8,
+            stagger: { each: 0.05, from: "start" },
+            ease: "expo.out",
+            scrollTrigger: { trigger: el, start: "top 95%", once: true },
+          });
+
+          gsap.from(q("[data-foot-item]"), {
+            autoAlpha: 0,
+            y: 24,
+            duration: 1.4,
+            stagger: 0.06,
+            ease: "expo.out",
+            scrollTrigger: { trigger: root.current, start: "top 85%", once: true },
+          });
+
+          // Spotlight: follows the cursor; on touch screens it sweeps on its own.
+          const light = { x: 50, y: 45 };
+          const apply = () => {
+            el.style.setProperty("--mx", `${light.x}%`);
+            el.style.setProperty("--my", `${light.y}%`);
+          };
+          const touch = window.matchMedia("(pointer: coarse)").matches;
+          if (touch) {
+            light.x = -10;
+            apply();
+            const sweep = gsap.to(light, { x: 110, duration: 6, ease: "sine.inOut", repeat: -1, yoyo: true, onUpdate: apply, paused: true });
+            // Sweep only while the name is on screen: off screen it would repaint for nothing.
+            const visible = ScrollTrigger.create({
+              trigger: el,
+              start: "top bottom",
+              end: "bottom top",
+              onToggle: (self) => (self.isActive ? sweep.play() : sweep.pause()),
+            });
+            if (visible.isActive) sweep.play();
+            return;
+          }
+          const xTo = gsap.quickTo(light, "x", { duration: 0.9, ease: "power3.out", onUpdate: apply });
+          const yTo = gsap.quickTo(light, "y", { duration: 0.9, ease: "power3.out", onUpdate: apply });
+          const move = (e) => {
+            const r = el.getBoundingClientRect();
+            xTo(((e.clientX - r.left) / r.width) * 100);
+            yTo(((e.clientY - r.top) / r.height) * 100);
+          };
+          const target = root.current;
+          target.addEventListener("pointermove", move);
+          removeMove = () => target.removeEventListener("pointermove", move);
+        })
+      );
+      return () => {
+        cancel();
+        removeMove();
       };
-      root.current.addEventListener("pointermove", move);
-      return () => root.current?.removeEventListener("pointermove", move);
     },
     { scope: root }
   );

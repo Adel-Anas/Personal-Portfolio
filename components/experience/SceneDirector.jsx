@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import gsap from "gsap";
@@ -8,8 +8,9 @@ import ParticleSystem from "./ParticleSystem";
 import OrbitRing from "./OrbitRing";
 import StarDust from "./StarDust";
 import GlyphOccluder from "./GlyphOccluder";
-import { SHAPE_FACTORIES, coherentOrder } from "./shapes";
-import { experienceStore, pointer } from "@/lib/store";
+import { loadShapes } from "./loadShapes";
+import { ScrollTrigger } from "@/lib/gsap";
+import { experienceStore, pointer, sceneStatus } from "@/lib/store";
 
 /**
  * Choreography: one particle system travels through the whole page and
@@ -80,6 +81,8 @@ export default function SceneDirector({ profile }) {
   const { count, ring: ringCount, dust: dustCount, reducedMotion } = profile;
   const viewport = useThree((s) => s.viewport);
   const size = useThree((s) => s.size);
+  const invalidate = useThree((s) => s.invalidate);
+  const setFrameloop = useThree((s) => s.setFrameloop);
 
   const system = useRef(null);
   const ring = useRef(null);
@@ -89,6 +92,8 @@ export default function SceneDirector({ profile }) {
 
   const spins = useRef({});
   const sceneEls = useRef([]);
+  // Document-space top of each [data-scene] element, so the frame loop never has to measure layout.
+  const sceneTops = useRef([]);
   const intro = useRef({ progress: reducedMotion ? 1 : 0, opacity: reducedMotion ? 1 : 0, started: false });
   // The pair of forms currently on screen and how far between them we are.
   // With reduced motion there is no intro: start directly on the glyph.
@@ -98,35 +103,70 @@ export default function SceneDirector({ profile }) {
     reducedMotion ? { from: "home", to: "about", p: 0, baked: false } : { from: INTRO, to: "home", p: 0, baked: false }
   );
 
-  const shapes = useMemo(() => {
-    const out = {};
-    for (const [key, factory] of Object.entries(SHAPE_FACTORIES)) out[key] = coherentOrder(factory(count));
-    return out;
+  // The forms are built off the main thread (see loadShapes); the particle system
+  // mounts once they arrive, which is long before the preloader lifts.
+  const [shapes, setShapes] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    loadShapes(count).then((result) => {
+      if (!cancelled) setShapes(result);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [count]);
 
   const portrait = size.width / size.height < 0.9 || size.width < 768;
 
-  // Section anchors, in document order.
+  // Section anchors, in document order, with their document-space tops.
+  // Re-measured only when the layout can have changed.
   useEffect(() => {
     const collect = () => {
       sceneEls.current = [...document.querySelectorAll("[data-scene]")]
         .map((el) => ({ id: el.dataset.scene, el }))
         .filter((s) => SCENES[s.id]);
+      const scrollY = window.scrollY;
+      sceneTops.current = sceneEls.current.map((s) => s.el.getBoundingClientRect().top + scrollY);
     };
     collect();
     window.addEventListener("resize", collect);
-    return () => window.removeEventListener("resize", collect);
+    ScrollTrigger.addEventListener("refresh", collect);
+    const resize = new ResizeObserver(collect);
+    resize.observe(document.body);
+    return () => {
+      window.removeEventListener("resize", collect);
+      ScrollTrigger.removeEventListener("refresh", collect);
+      resize.disconnect();
+    };
   }, []);
 
   // Load the starting endpoints. The ring's visibility is then driven by its formation.
+  // Then draw one frame behind the preloader (compiles the shaders, uploads the
+  // buffers) and tell the preloader the scene is ready to be revealed.
   useEffect(() => {
+    if (!shapes) return;
     ring.current?.setOpacity(1, 0);
     const cur = pair.current;
     system.current?.setEndpoints(
       cur.from === INTRO ? "scatter" : SCENES[cur.from].shape,
       SCENES[cur.to].shape
     );
-  }, [shapes]);
+    invalidate();
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => sceneStatus.set({ prepared: true }));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [shapes, invalidate]);
+
+  // Nothing is visible until the preloader hands over: render on demand until
+  // then, and continuously from the moment the intro starts.
+  useEffect(() => {
+    const run = (state) => {
+      if (state.ready) setFrameloop("always");
+    };
+    run(experienceStore.get());
+    return experienceStore.subscribe(run);
+  }, [setFrameloop]);
 
   // Intro: once the preloader hands over, the scattered cloud condenses into the glyph.
   useEffect(() => {
@@ -157,10 +197,11 @@ export default function SceneDirector({ profile }) {
   /** Continuous position along the page: k + p, between scene k and k + 1. */
   const readStage = () => {
     const vh = window.innerHeight;
-    const els = sceneEls.current;
+    const scrollY = window.scrollY;
+    const tops = sceneTops.current;
     let stageValue = 0;
-    for (let i = 1; i < els.length; i++) {
-      const top = els[i].el.getBoundingClientRect().top;
+    for (let i = 1; i < tops.length; i++) {
+      const top = tops[i] - scrollY;
       const pi = clamp01((vh * START - top) / (vh * LENGTH));
       if (pi > 0) stageValue = Math.max(stageValue, i - 1 + pi);
     }
@@ -267,15 +308,17 @@ export default function SceneDirector({ profile }) {
     <>
       <StarDust count={dustCount} pointer={pointer} reducedMotion={reducedMotion} />
       <group ref={tilt}>
-        <ParticleSystem
-          ref={system}
-          count={count}
-          shapes={shapes}
-          initialShape="scatter"
-          pointer={pointer}
-          reducedMotion={reducedMotion}
-          interactive={!profile.coarse}
-        />
+        {shapes && (
+          <ParticleSystem
+            ref={system}
+            count={count}
+            shapes={shapes}
+            initialShape="scatter"
+            pointer={pointer}
+            reducedMotion={reducedMotion}
+            interactive={!profile.coarse}
+          />
+        )}
         {/* Placed every frame on the glyph currently in play. */}
         <group ref={glyphFrame} matrixAutoUpdate={false}>
           <GlyphOccluder ref={occluder} />

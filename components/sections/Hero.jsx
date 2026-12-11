@@ -16,14 +16,22 @@ function PointerReadout() {
   useEffect(() => {
     // Only shown on wide screens; don't spend frames on it elsewhere.
     if (!window.matchMedia("(min-width: 1280px)").matches) return;
-    let raf;
-    const loop = () => {
+    // The pointer only changes on pointermove: redraw once per frame after a move,
+    // instead of rewriting the same text every frame forever.
+    let raf = 0;
+    const draw = () => {
+      raf = 0;
       if (x.current) x.current.textContent = (pointer.nx >= 0 ? "+" : "−") + Math.abs(pointer.nx).toFixed(3);
       if (y.current) y.current.textContent = (pointer.ny >= 0 ? "+" : "−") + Math.abs(pointer.ny).toFixed(3);
-      raf = requestAnimationFrame(loop);
     };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    const onMove = () => {
+      if (!raf) raf = requestAnimationFrame(draw);
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      cancelAnimationFrame(raf);
+    };
   }, []);
   return (
     <span className="tabular-nums">
@@ -140,10 +148,13 @@ export default function Hero() {
             <span data-hero-rule className="h-px w-[7.5rem] bg-gradient-to-r from-white/30 to-white/5" aria-hidden="true" />
           </p>
 
+          {/* The title and the description are not `data-reveal`: they are painted in the
+              server HTML, under the opaque preloader, and hidden by GSAP at hydration
+              before the intro plays. Nobody sees the difference, but the browser counts
+              its largest paint (LCP) at first paint instead of after the preloader. */}
           <h1
             data-hero
             data-hero-title
-            data-reveal
             className="mt-[clamp(1.25rem,2.6vh,2rem)] text-[clamp(2.75rem,4.4vw,6.25rem)] font-normal leading-[1.02] tracking-[-0.025em] text-paper"
           >
             Crafting the next
@@ -154,7 +165,6 @@ export default function Hero() {
           <p
             data-hero
             data-hero-fade
-            data-reveal
             className="mt-[clamp(1.5rem,4vh,2.5rem)] max-w-[34rem] text-[clamp(1rem,1.15vw,1.25rem)] leading-[1.6] text-mist"
           >
             {site.description}

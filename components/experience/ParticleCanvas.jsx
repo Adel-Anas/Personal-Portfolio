@@ -29,9 +29,21 @@ function AdaptiveResolution() {
   return null;
 }
 
+/**
+ * In production, skip three.js's shader error checks: they read the compile
+ * status back synchronously, which stalls the main thread until the GPU has
+ * finished compiling. Development keeps them for readable shader errors.
+ */
+const onCreated = ({ gl }) => {
+  if (process.env.NODE_ENV === "production") gl.debug.checkShaderErrors = false;
+};
+
 export default function ParticleCanvas({ profile }) {
   return (
     <Canvas
+      // Renders on demand until the intro starts; SceneDirector switches to "always".
+      frameloop="demand"
+      onCreated={onCreated}
       dpr={profile.dpr}
       camera={{ position: [0, 0, 6], fov: 35, near: 0.1, far: 40 }}
       gl={{ antialias: false, alpha: true, powerPreference: "high-performance", stencil: false }}
